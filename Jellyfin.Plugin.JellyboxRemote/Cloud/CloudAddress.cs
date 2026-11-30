@@ -40,6 +40,22 @@ internal static class CloudAddress
             || !host.Contains('.', StringComparison.Ordinal);
     }
 
+    public static string? Page(string? link, string? cloudUrl)
+    {
+        if (string.IsNullOrWhiteSpace(link) || !TryParse(cloudUrl, out var cloud))
+        {
+            return null;
+        }
+
+        var path = Uri.TryCreate(link, UriKind.Absolute, out var absolute)
+            ? absolute.PathAndQuery + absolute.Fragment
+            : link;
+
+        return path.StartsWith('/') && !path.StartsWith("//", StringComparison.Ordinal)
+            ? cloud.GetLeftPart(UriPartial.Authority) + path
+            : null;
+    }
+
     public static Uri Relay(Uri cloud) => new UriBuilder(cloud)
     {
         Scheme = cloud.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",

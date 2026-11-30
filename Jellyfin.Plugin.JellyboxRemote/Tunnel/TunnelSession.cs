@@ -109,7 +109,10 @@ internal sealed class TunnelSession(
                     noticed(new RelayNotice(
                         root.GetProperty("code").GetString() ?? string.Empty,
                         root.GetProperty("level").GetString() ?? "info",
-                        root.GetProperty("message").GetString() ?? string.Empty));
+                        root.GetProperty("message").GetString() ?? string.Empty,
+                        Optional(root, "url"),
+                        Optional(root, "link_label"),
+                        Optional(root, "audience") == "owner"));
                     break;
             }
         }
@@ -118,6 +121,9 @@ internal sealed class TunnelSession(
             logger.LogDebug("Ignoring relay message it could not read");
         }
     }
+
+    private static string? Optional(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private void Dispatch(Frame frame)
     {

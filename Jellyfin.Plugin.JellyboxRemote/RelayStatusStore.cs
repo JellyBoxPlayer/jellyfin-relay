@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Jellyfin.Plugin.JellyboxRemote.Tunnel;
 
 namespace Jellyfin.Plugin.JellyboxRemote;
@@ -5,6 +6,8 @@ namespace Jellyfin.Plugin.JellyboxRemote;
 public sealed class RelayStatusStore
 {
     private volatile TunnelStatus _current = new(TunnelState.NotConfigured);
+
+    private ImmutableList<RelayNotice> _notices = [];
 
     public string State => _current.State.ToString();
 
@@ -14,15 +17,24 @@ public sealed class RelayStatusStore
 
     public string? Fingerprint { get; internal set; }
 
-    public RelayNotice? Notice { get; private set; }
+    public IReadOnlyList<RelayNotice> Notices => _notices;
 
-    internal void ReportNotice(RelayNotice notice) => Notice = notice;
+    public RelayNotice? AppNotice => _notices.FirstOrDefault(n => !n.OwnerOnly);
+
+    internal void ReportNotice(RelayNotice notice)
+    {
+        ImmutableInterlocked.Update(ref _notices, list =>
+        {
+            var rest = list.RemoveAll(n => n.Code == notice.Code);
+            return notice.Message.Length == 0 ? rest : rest.Add(notice);
+        });
+    }
 
     internal void Report(TunnelStatus status)
     {
         if (status.State is TunnelState.Connected or TunnelState.NotConfigured)
         {
-            Notice = null;
+            _notices = [];
         }
 
         var previous = _current;

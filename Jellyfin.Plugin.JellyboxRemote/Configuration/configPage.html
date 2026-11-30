@@ -6,12 +6,19 @@
 </head>
 <body>
     <div id="JellyboxRemotePage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+        <style>
+            #JellyboxRemotePage .emby-button:disabled {
+                opacity: .4;
+                cursor: default;
+                pointer-events: none;
+            }
+        </style>
         <div data-role="content">
             <div class="content-primary">
                 <h2 class="sectionTitle">JellyBox Remote Access</h2>
                 <p>Makes this server reachable from JellyBox outside your home network, without opening ports.</p>
 
-                <div id="jbxNotice" class="paperList" style="display: none; padding: 1em 1.2em; margin-bottom: 2em; border-left: 4px solid #e0a030;"></div>
+                <div id="jbxNotices"></div>
 
                 <div id="jbxUnlinked" class="paperList" style="display: none; padding: 1em 1.2em; margin-bottom: 2em;">
                     <p style="margin-top: 0;">Connect this server to your Jellybox Link account to turn on remote access.</p>
@@ -36,13 +43,24 @@
                 <div id="jbxLinked" class="paperList" style="display: none; padding: 1em 1.2em; margin-bottom: 2em;">
                     <div><strong>Status:</strong> <span id="jbxState"></span></div>
                     <div id="jbxMessage" class="fieldDescription" style="margin-top: .6em;"></div>
-                    <div style="margin-top: 1em;"><strong>Remote listeners</strong></div>
+                    <p style="margin: .8em 0 0;"><strong>Don't forget to open JellyBox while on the same network as this Jellyfin server, so it can pick up this server's remote address and certificate.</strong></p>
+                    <div style="margin-top: 1em;"><strong>Seats</strong> <span id="jbxSeatCount" class="fieldDescription"></span></div>
                     <div id="jbxSeats" style="margin-top: .4em;"></div>
+                    <a id="jbxAccountLink" class="button-link" target="_blank" rel="noopener" style="display: none; margin-top: .6em;"></a>
+                    <div id="jbxSeatProblem" class="fieldDescription" style="margin-top: .4em; color: #e0a030;"></div>
                     <div class="fieldDescription" style="margin-top: .6em;">
-                        A seat is one Jellyfin user listening from outside your home network. It is taken
-                        the first time that user's JellyBox asks for remote access while at home, within
-                        your plan's seats. Users without a password cannot hold one.
+                        A seat lets one Jellyfin user listen from outside your home network. Only the users
+                        you pick here get one. Until you pick anyone, the first administrator who opens
+                        JellyBox at home takes the first seat. Users without a password cannot hold one.
                     </div>
+                    <details style="margin-top: 1.2em;">
+                        <summary style="cursor: pointer;"><strong>Someone's JellyBox can't reach this server from outside?</strong></summary>
+                        <ul class="fieldDescription" style="margin: .6em 0 0; padding-left: 1.2em; line-height: 1.5;">
+                            <li>Status above has to say Connected. If it doesn't, this server can't be reached from outside at all.</li>
+                            <li>Their Jellyfin user has to hold a seat in the list above. Users without a seat, or whose seat was unassigned, can't connect from outside.</li>
+                            <li>After you give someone a seat, their JellyBox picks it up the next time it is on your home network. Opening JellyBox at home once is enough.</li>
+                        </ul>
+                    </details>
                     <button id="jbxUnlink" is="emby-button" type="button" class="raised emby-button" style="margin-top: 1em;">
                         <span>Log out of Jellybox Link</span>
                     </button>
@@ -74,11 +92,16 @@
 
                     page.querySelector('#jbxState').textContent = labels[status.State] || status.State;
                     page.querySelector('#jbxMessage').textContent = status.State === 'Connected' ? '' : (status.Message || '');
-                    renderSeats(status.Seats || []);
+                    renderSeats(status);
 
-                    var notice = status.Notice;
-                    show('#jbxNotice', !!notice);
-                    page.querySelector('#jbxNotice').textContent = notice ? notice.Message : '';
+                    renderNotices(status.Notices || []);
+
+                    var account = status.AccountLink;
+                    var accountLink = page.querySelector('#jbxAccountLink');
+                    var linkable = !!(account && account.Url && /^https?:\/\//.test(account.Url));
+                    accountLink.style.display = linkable ? 'inline-block' : 'none';
+                    accountLink.textContent = linkable ? account.Label : '';
+                    accountLink.href = linkable ? account.Url : '#';
 
                     page.querySelector('#jbxPairingMessage').textContent = pairing && !waiting ? (pairing.Message || '') : '';
                     if (waiting) {
@@ -89,55 +112,263 @@
                     }
                 }
 
-                function renderSeats(seats) {
-                    var box = page.querySelector('#jbxSeats');
-                    box.textContent = '';
-                    if (!seats.length) {
-                        var none = document.createElement('div');
-                        none.className = 'fieldDescription';
-                        none.textContent = 'Nobody has listened from outside yet.';
-                        box.appendChild(none);
+                var problems = {
+                    plan_full: 'Every seat is taken. Unassign someone first.',
+                    no_password: 'That user has no password, so they cannot hold a seat.',
+                    unknown_user: 'That user no longer exists.',
+                    unlinked: 'Jellybox Link refused this server. Log out and connect it again.',
+                    cloud_unreachable: 'Could not reach Jellybox Link. Try again in a moment.'
+                };
+                var noticesShown = null;
+
+                function renderNotices(notices) {
+                    var shown = JSON.stringify(notices);
+                    if (shown === noticesShown) {
                         return;
                     }
+                    noticesShown = shown;
+
+                    var box = page.querySelector('#jbxNotices');
+                    box.textContent = '';
+                    notices.forEach(function (notice) {
+                        var item = document.createElement('div');
+                        item.className = 'paperList';
+                        item.style.cssText = 'padding: 1em 1.2em; margin-bottom: 1em; border-left: 4px solid ' + (notice.Level === 'warning' ? '#e0a030' : '#00a4dc') + ';';
+                        var text = document.createElement('div');
+                        text.textContent = notice.Message;
+                        item.appendChild(text);
+                        if (notice.Url && /^https?:\/\//.test(notice.Url)) {
+                            var link = document.createElement('a');
+                            link.className = 'raised emby-button button-submit';
+                            link.style.cssText = 'display: inline-block; margin: .8em 0 0;';
+                            link.target = '_blank';
+                            link.rel = 'noopener';
+                            link.href = notice.Url;
+                            link.textContent = notice.LinkLabel || 'Open Jellybox Link';
+                            item.appendChild(link);
+                        }
+                        box.appendChild(item);
+                    });
+                }
+
+                var seatsShown = null;
+                var users = [];
+                var lastStatus = null;
+
+                function loadUsers() {
+                    ApiClient.getUsers().then(function (list) {
+                        users = list || [];
+                        if (lastStatus) {
+                            renderSeats(lastStatus);
+                        }
+                    });
+                }
+
+                function plainId(id) {
+                    return String(id).replace(/-/g, '').toLowerCase();
+                }
+
+                function renderSeats(status) {
+                    lastStatus = status;
+                    var seats = status.Seats || [];
+                    var seated = seats.map(function (seat) { return plainId(seat.UserId); });
+                    var candidates = users
+                        .filter(function (user) { return user.HasPassword && seated.indexOf(plainId(user.Id)) < 0; })
+                        .map(function (user) { return { UserId: plainId(user.Id), Name: user.Name }; })
+                        .sort(function (a, b) { return a.Name.localeCompare(b.Name); });
+                    var plan = status.Plan;
+                    var faces = users.map(function (user) { return [user.Id, user.Name, user.PrimaryImageTag]; });
+                    var hint = status.SeatsHint;
+                    var shown = JSON.stringify([seats, faces, plan, hint]);
+                    if (shown === seatsShown) {
+                        return;
+                    }
+                    seatsShown = shown;
+
+                    page.querySelector('#jbxSeatCount').textContent = plan == null
+                        ? '(' + seats.length + ' used)'
+                        : '(' + seats.length + ' of ' + plan + ' used)';
+
+                    var box = page.querySelector('#jbxSeats');
+                    box.textContent = '';
                     seats.forEach(function (seat) {
-                        var row = document.createElement('div');
-                        row.style.cssText = 'display: flex; align-items: center; gap: .8em; padding: .3em 0;';
-                        var label = document.createElement('span');
-                        label.textContent = seat.Label;
-                        label.style.flex = '1';
-                        var remove = document.createElement('button');
-                        remove.setAttribute('is', 'emby-button');
-                        remove.type = 'button';
-                        remove.className = 'raised emby-button';
-                        remove.textContent = 'Remove';
-                        remove.addEventListener('click', function () {
-                            if (!window.confirm('Remove ' + seat.Label + ' from remote access?')) {
+                        var user = users.filter(function (u) { return plainId(u.Id) === plainId(seat.UserId); })[0];
+                        var name = user ? user.Name : seat.Label;
+                        var unassign = button('Unassign', function () {
+                            if (!window.confirm('Unassign ' + name + '? Their JellyBox stops reaching this server from outside your home network.')) {
                                 return;
                             }
                             call('DELETE', 'Seats/' + encodeURIComponent(seat.SeatId)).then(render);
                         });
-                        row.appendChild(label);
-                        row.appendChild(remove);
-                        box.appendChild(row);
+                        var label = text(name);
+                        label.style.flex = '0 1 auto';
+                        box.appendChild(row(avatar(user, name), label, unassign));
                     });
+
+                    var free = plan == null ? (seats.length ? 0 : 1) : Math.max(plan - seats.length, 0);
+                    for (var i = 0; i < free; i++) {
+                        box.appendChild(freeSeat(candidates));
+                    }
+
+                    if (free === 0 && candidates.length && hint && hint.Text) {
+                        box.appendChild(moreSeats(hint));
+                    }
+                }
+
+                function moreSeats(hint) {
+                    var label = text(hint.Text);
+                    label.className = 'fieldDescription';
+                    if (!hint.Url || !/^https?:\/\//.test(hint.Url)) {
+                        return row(emptyAvatar(), label);
+                    }
+                    var link = document.createElement('a');
+                    link.className = 'raised emby-button button-submit';
+                    link.style.cssText = 'flex: none; margin: 0;';
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    link.href = hint.Url;
+                    link.textContent = hint.Label || 'Open Jellybox Link';
+                    return row(emptyAvatar(), label, link);
+                }
+
+                function freeSeat(candidates) {
+                    if (!candidates.length) {
+                        var none = text('Free seat. No user with a password is left to give it to.');
+                        none.className = 'fieldDescription';
+                        return row(emptyAvatar(), none);
+                    }
+
+                    var select = document.createElement('select');
+                    select.className = 'emby-select-withcolor emby-select';
+                    select.style.flex = '1';
+                    var placeholder = document.createElement('option');
+                    placeholder.value = '';
+                    placeholder.textContent = 'Free seat: choose a user';
+                    select.appendChild(placeholder);
+                    candidates.forEach(function (candidate) {
+                        var option = document.createElement('option');
+                        option.value = candidate.UserId;
+                        option.textContent = candidate.Name;
+                        select.appendChild(option);
+                    });
+
+                    var assign = button('Give seat', function () {
+                        if (!select.value) {
+                            return;
+                        }
+                        Dashboard.showLoadingMsg();
+                        ApiClient.ajax({
+                            type: 'POST',
+                            url: ApiClient.getUrl('JellyboxRemote/Seats'),
+                            data: JSON.stringify({ UserId: select.value }),
+                            contentType: 'application/json',
+                            dataType: 'json'
+                        }).then(function (status) {
+                            Dashboard.hideLoadingMsg();
+                            render(status);
+                            page.querySelector('#jbxSeatProblem').textContent =
+                                status.Problem ? (problems[status.Problem] || status.Problem) : '';
+                        }, Dashboard.hideLoadingMsg);
+                    });
+                    return row(emptyAvatar(), select, assign);
+                }
+
+                function initials(name) {
+                    var words = String(name || '').trim().split(/\s+/).filter(Boolean);
+                    var letters = words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : (words[0] || '?').slice(0, 2);
+                    return letters.toUpperCase();
+                }
+
+                function hue(name) {
+                    var h = 0;
+                    for (var i = 0; i < name.length; i++) {
+                        h = (h * 31 + name.charCodeAt(i)) % 360;
+                    }
+                    return h;
+                }
+
+                function circle() {
+                    var element = document.createElement('div');
+                    element.style.cssText = 'flex: none; width: 2.4em; height: 2.4em; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: .95em;';
+                    return element;
+                }
+
+                function avatar(user, name) {
+                    var element = circle();
+                    element.style.background = 'hsl(' + hue(name) + ', 45%, 40%)';
+                    element.style.color = '#fff';
+                    element.textContent = initials(name);
+                    if (user && user.PrimaryImageTag) {
+                        var image = document.createElement('img');
+                        image.alt = '';
+                        image.style.cssText = 'width: 100%; height: 100%; object-fit: cover;';
+                        image.onload = function () {
+                            element.textContent = '';
+                            element.appendChild(image);
+                        };
+                        image.src = ApiClient.getUrl('UserImage', { userId: user.Id, tag: user.PrimaryImageTag, maxWidth: 96, quality: 90 });
+                    }
+                    return element;
+                }
+
+                function emptyAvatar() {
+                    var element = circle();
+                    element.style.border = '2px dashed currentColor';
+                    element.style.opacity = '.4';
+                    element.style.boxSizing = 'border-box';
+                    return element;
+                }
+
+                function row() {
+                    var line = document.createElement('div');
+                    line.style.cssText = 'display: flex; align-items: center; gap: .8em; padding: .3em 0;';
+                    for (var i = 0; i < arguments.length; i++) {
+                        line.appendChild(arguments[i]);
+                    }
+                    return line;
+                }
+
+                function text(value) {
+                    var span = document.createElement('span');
+                    span.textContent = value;
+                    span.style.flex = '1';
+                    return span;
+                }
+
+                function button(label, onClick) {
+                    var element = document.createElement('button');
+                    element.setAttribute('is', 'emby-button');
+                    element.type = 'button';
+                    element.className = 'raised emby-button';
+                    element.textContent = label;
+                    element.addEventListener('click', onClick);
+                    return element;
                 }
 
                 function call(method, path) {
                     return ApiClient.ajax({ type: method, url: ApiClient.getUrl('JellyboxRemote/' + path), dataType: 'json' });
                 }
 
-                function refresh() {
-                    call('GET', 'Status').then(render);
+                function refresh(fresh) {
+                    call('GET', fresh ? 'Status?fresh=true' : 'Status').then(render);
+                }
+
+                function refreshFresh() {
+                    refresh(true);
                 }
 
                 page.addEventListener('pageshow', function () {
-                    refresh();
-                    timer = setInterval(refresh, 2000);
+                    loadUsers();
+                    refresh(true);
+                    timer = setInterval(function () { refresh(false); }, 2000);
+                    window.addEventListener('focus', refreshFresh);
                 });
 
                 page.addEventListener('pagehide', function () {
                     clearInterval(timer);
+                    window.removeEventListener('focus', refreshFresh);
                 });
+
 
                 page.querySelector('#jbxLink').addEventListener('click', function () {
                     Dashboard.showLoadingMsg();

@@ -29,6 +29,21 @@ internal sealed record SeatGrant(
 
 internal sealed record SeatResult(SeatGrant? Seat, string? Reason);
 
+public sealed record SeatsHint(
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("label")] string? Label,
+    [property: JsonPropertyName("url")] string? Url);
+
+public sealed record AccountLink(
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("url")] string? Url);
+
+internal sealed record SeatList(
+    [property: JsonPropertyName("seats")] List<SeatGrant>? Seats,
+    [property: JsonPropertyName("plan")] int? Plan,
+    [property: JsonPropertyName("seats_hint")] SeatsHint? SeatsHint = null,
+    [property: JsonPropertyName("account_link")] AccountLink? AccountLink = null);
+
 internal sealed class PairingClient(HttpClient http, Uri cloud)
 {
     public TimeSpan MinimumInterval { get; init; } = TimeSpan.FromSeconds(1);
@@ -103,7 +118,7 @@ internal sealed class PairingClient(HttpClient http, Uri cloud)
         }
     }
 
-    public async Task<IReadOnlyList<SeatGrant>?> ListSeatsAsync(string token, CancellationToken cancellationToken)
+    public async Task<SeatList?> ListSeatsAsync(string token, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint("api/v1/seats"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -115,7 +130,7 @@ internal sealed class PairingClient(HttpClient http, Uri cloud)
 
         response.EnsureSuccessStatusCode();
         var listed = await response.Content.ReadFromJsonAsync<SeatList>(cancellationToken).ConfigureAwait(false);
-        return listed?.Seats ?? [];
+        return new SeatList(listed?.Seats ?? [], listed?.Plan, listed?.SeatsHint, listed?.AccountLink);
     }
 
     public async Task ReleaseSeatAsync(string token, string seatId, CancellationToken cancellationToken)
@@ -170,6 +185,4 @@ internal sealed class PairingClient(HttpClient http, Uri cloud)
     private Uri Endpoint(string path) => new(new Uri(cloud.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/"), path);
 
     private sealed record Linked([property: JsonPropertyName("token")] string? Token);
-
-    private sealed record SeatList([property: JsonPropertyName("seats")] List<SeatGrant>? Seats);
 }

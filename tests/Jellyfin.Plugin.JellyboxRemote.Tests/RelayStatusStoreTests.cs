@@ -29,13 +29,38 @@ public sealed class RelayStatusStoreTests
         store.ReportNotice(notice);
 
         store.Report(new TunnelStatus(TunnelState.Disconnected));
-        Assert.Equal(notice, store.Notice);
+        Assert.Equal(notice, Assert.Single(store.Notices));
 
         store.Report(new TunnelStatus(TunnelState.Connected, "serverkey"));
-        Assert.Null(store.Notice);
+        Assert.Empty(store.Notices);
 
         store.ReportNotice(notice);
         store.Report(new TunnelStatus(TunnelState.NotConfigured));
-        Assert.Null(store.Notice);
+        Assert.Empty(store.Notices);
+    }
+
+    [Fact]
+    public void Notices_are_kept_one_per_code_and_an_empty_message_clears_one()
+    {
+        var store = new RelayStatusStore();
+        store.ReportNotice(new RelayNotice("update_available", "warning", "Update the plugin."));
+        store.ReportNotice(new RelayNotice("account", "info", "First."));
+        store.ReportNotice(new RelayNotice("account", "warning", "Second."));
+
+        Assert.Equal(["Update the plugin.", "Second."], store.Notices.Select(n => n.Message));
+
+        store.ReportNotice(new RelayNotice("account", "info", string.Empty));
+        Assert.Equal("update_available", Assert.Single(store.Notices).Code);
+    }
+
+    [Fact]
+    public void Owner_only_notices_never_reach_listeners_apps()
+    {
+        var store = new RelayStatusStore();
+        store.ReportNotice(new RelayNotice("account", "warning", "Owner business.", OwnerOnly: true));
+        Assert.Null(store.AppNotice);
+
+        store.ReportNotice(new RelayNotice("update_available", "warning", "Update the plugin."));
+        Assert.Equal("update_available", store.AppNotice?.Code);
     }
 }

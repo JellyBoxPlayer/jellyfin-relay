@@ -88,10 +88,11 @@ public sealed class PairingTests
             {"seats":[{"id":"seat-1","key":"abc","url":"https://abc.tunnel.test","label":"Alex"}],"plan":1}
             """));
 
-        var seats = await Client(cloud).ListSeatsAsync("mib_token", CancellationToken.None);
+        var listed = await Client(cloud).ListSeatsAsync("mib_token", CancellationToken.None);
 
-        var seat = Assert.Single(seats!);
+        var seat = Assert.Single(listed!.Seats!);
         Assert.Equal("seat-1", seat.Id);
+        Assert.Equal(1, listed.Plan);
         var request = Assert.Single(cloud.Sent);
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("/base/api/v1/seats", request.RequestUri!.AbsolutePath);

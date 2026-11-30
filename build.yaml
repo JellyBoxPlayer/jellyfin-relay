@@ -1,7 +1,7 @@
 ---
 name: "JellyBox Remote Access"
 guid: "5f0c3d2e-8b1a-4c6e-9f47-2a61d3b8e9c4"
-version: "0.13.0.0"
+version: "0.14.0.0"
 targetAbi: "10.11.0.0"
 framework: "net9.0"
 overview: "Reach this server from JellyBox anywhere, without port forwarding."
@@ -11,4 +11,4 @@ imageUrl: "https://raw.githubusercontent.com/JellyBoxPlayer/jellyfin-relay/maste
 owner: "ProdigyTech"
 artifacts:
 - "Jellyfin.Plugin.JellyboxRemote.dll"
-changelog: "Jellybox Cloud is now Jellybox Link: the plugin page, messages and logs use the new name. The Advanced section (cloud address and token) is gone from the plugin page; linking sets both."
+changelog: "Seats are now given by you on the plugin page: pick which Jellyfin user gets each seat, and unassign it at any time. Users without a seat can no longer take one by opening JellyBox at home. Until you give any seat, the first administrator who opens JellyBox at home takes the first one. The page shows avatars, explains why someone may not reach the server from outside, and can show messages from Jellybox Link."
